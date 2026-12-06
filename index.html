@@ -1,1 +1,168 @@
 
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>BM Pyramids Air - Testnet</title>
+  <script src="https://sdk.minepi.com/pi-sdk.js"></script>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, -apple-system, sans-serif; }
+    body {
+      background: #090d16;
+      color: #f8fafc;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      gap: 16px;
+    }
+    .card {
+      width: 100%;
+      max-width: 440px;
+      background: #111827;
+      border: 1px solid #1f2937;
+      border-radius: 16px;
+      padding: 20px;
+      box-shadow: 0 12px 30px rgba(0,0,0,0.45);
+    }
+    h1 { font-size: 1.35rem; margin-bottom: 6px; color: #fbbf24; }
+    .sub { font-size: 0.9rem; color: #9ca3af; margin-bottom: 14px; }
+    .status-box {
+      background: #0b1220;
+      border: 1px solid #1e293b;
+      border-radius: 10px;
+      padding: 12px;
+      font-size: 0.88rem;
+      line-height: 1.6;
+      margin-bottom: 14px;
+      color: #e2e8f0;
+    }
+    .btn-row { display: flex; gap: 10px; flex-wrap: wrap; }
+    button {
+      flex: 1;
+      min-width: 140px;
+      padding: 12px 14px;
+      border: none;
+      border-radius: 10px;
+      font-weight: 700;
+      font-size: 0.95rem;
+      cursor: pointer;
+    }
+    .btn-pi { background: #f59e0b; color: #111827; }
+    .btn-play { background: #2563eb; color: #ffffff; }
+    canvas {
+      display: none;
+      width: 100%;
+      max-width: 440px;
+      height: 360px;
+      background: #020617;
+      border: 1px solid #334155;
+      border-radius: 14px;
+      touch-action: none;
+    }
+    .controls { display: none; width: 100%; max-width: 440px; gap: 10px; }
+    .controls button { background: #1e293b; color: #fff; padding: 14px; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>BM Pyramids Air</h1>
+    <p class="sub">نسخة اختبار الدفع التجريبي على شبكة Pi Testnet (3.14 Pi)</p>
+    <div id="status" class="status-box">جاري تهيئة التطبيق...</div>
+    <div class="btn-row">
+      <button id="payBtn" class="btn-pi" onclick="startTestPayment()">دفع تجريبي 3.14 Pi</button>
+      <button id="playBtn" class="btn-play" onclick="toggleGame()">بدء الطيران</button>
+    </div>
+  </div>
+
+  <canvas id="gameCanvas" width="440" height="360"></canvas>
+  <div id="touchControls" class="controls">
+    <button onclick="movePlane(-24)">يسار ◀</button>
+    <button onclick="movePlane(24)">يمين ▶</button>
+  </div>
+
+  <script>
+    const statusEl = document.getElementById("status");
+    let piReady = false;
+    let currentUser = null;
+
+    function setStatus(msg) {
+      statusEl.textContent = msg;
+    }
+
+    window.addEventListener("load", async () => {
+      if (!window.Pi) {
+        setStatus("أنت تفتح الصفحة خارج Pi Browser. يمكنك تجربة الطيران الآن، أو فتح الرابط داخل Pi Browser لتجربة الدفع 3.14 Pi.");
+        return;
+      }
+      try {
+        window.Pi.init({ version: "2.0", sandbox: true });
+        piReady = true;
+        setStatus("تم تهيئة Pi SDK بنجاح. جاري تسجيل الدخول...");
+        const auth = await window.Pi.authenticate(["username", "payments"], onIncompletePaymentFound);
+        currentUser = auth.user;
+        setStatus("مرحباً " + (currentUser?.username || "Pioneer") + " — جاهز لاختبار الدفع بقيمة 3.14 Pi.");
+      } catch (err) {
+        setStatus("تعذر تسجيل الدخول عبر Pi SDK: " + (err?.message || err));
+      }
+    });
+
+    function onIncompletePaymentFound(payment) {
+      setStatus("تم العثور على معاملة غير مكتملة: " + (payment?.identifier || ""));
+    }
+
+    async function startTestPayment() {
+      if (!piReady || !window.Pi) {
+        setStatus("افتح هذا الرابط من داخل تطبيق Pi Browser لتنفيذ معاملة 3.14 Pi.");
+        return;
+      }
+      setStatus("جاري فتح نافذة الدفع بقيمة 3.14 Pi...");
+      try {
+        await window.Pi.createPayment(
+          {
+            amount: 3.14,
+            memo: "BM Pyramids Air Testnet Payment (3.14 Pi)",
+            metadata: { app: "bm-pyramids-air-testnet", amount: 3.14 }
+          },
+          {
+            onReadyForServerApproval: async function (paymentId) {
+              setStatus("جاري اعتماد المعاملة من السيرفر: " + paymentId);
+              await fetch("/api/approve", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ paymentId })
+              });
+            },
+            onReadyForServerCompletion: async function (paymentId, txid) {
+              setStatus("جاري إتمام المعاملة وتأكيدها...");
+              await fetch("/api/complete", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ paymentId, txid })
+              });
+              setStatus("تمت المعاملة بنجاح! رقم العملية: " + txid);
+            },
+            onCancel: function () {
+              setStatus("تم إلغاء عملية الدفع بواسطة المستخدم.");
+            },
+            onError: function (error) {
+              setStatus("حدث خطأ أثناء الدفع: " + (error?.message || error));
+            }
+          }
+        );
+      } catch (err) {
+        setStatus("تعذر بدء الدفع: " + (err?.message || err));
+      }
+    }
+
+    const canvas = document.getElementById("gameCanvas");
+    const ctx = canvas.getContext("2d");
+    const controlsEl = document.getElementById("touchControls");
+    let gameLoop = null;
+    let planeX = 205;
+    let score = 0;
+
+    function toggle
